@@ -8,22 +8,31 @@ spec:
   description: "Your lakehouse, faster on less compute. Ready for AI agents."
 
   instances:
-    # No harmony-catalog / udf instances: the Console can't offer existing ones yet, so
-    # the catalog comes from the engine's catalog* settings.
+    # The Harmony Catalog Qbeast works on (the engine's harmonyCatalog dependency), and
+    # the Unified Data Fabric (Ranger) the catalog references. reuseOnly: the Console
+    # binds existing instances and never creates them, as Cloudera's Lakehouse
+    # Optimizer blueprint does. The udf floor meets harmony-catalog-plugin's own ref.
+    - name: "udf"
+      engine: "udf-plugin"
+      minimumVersion: "2.0.0-b.254"
+      reuseOnly: true
+    - name: "harmony-catalog"
+      engine: "harmony-catalog-plugin"
+      minimumVersion: "2.0.0-b.88"
+      reuseOnly: true
     - name: "qbeast-ace-workspace"
       engine: "qbeast-ace-engine"
-      minimumVersion: "1.3.12"
+      minimumVersion: "1.4.0-rc.10"
 
   hardwareTiers:
     - name: "standard"
       cluster:
         # Required: the Console fails a deploy with "cannot resolve kubernetes
-        # version" without it. Pinned like Cloudera's Lakehouse blueprints, to the
-        # version this Taikun install runs.
+        # version" without it. Pinned like Cloudera's Lakehouse blueprints.
         kubernetesVersion: "v1.34.3"
         nodeGroups:
-          # Without a master group Taikun falls back to t3.small (2 GiB), too small
-          # for etcd and the API server: kubespray timed out on those nodes.
+          # Without a master group the control plane falls back to t3.small (2 GiB)
+          # nodes, too small for etcd and the API server.
           - id: "control-plane"
             category: "master"
             displayName: "Control Plane Nodes"

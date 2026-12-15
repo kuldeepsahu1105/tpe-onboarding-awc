@@ -1,0 +1,8 @@
+# Placeholder sources; replace with approved locations outside source control.
+charts:
+  - repository: "oci://registry.example.invalid/replace-me"
+    name: use-endpoint
+    version: "1.26.0"
+  - repository: "oci://registry.example.invalid/replace-me"
+    name: portal
+    version: "1.8.2"

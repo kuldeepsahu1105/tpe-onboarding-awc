@@ -1,3 +1,4 @@
+---
 apiVersion: ecosystem.awc.cloudera.com/v1alpha10
 kind: Capability
 metadata:

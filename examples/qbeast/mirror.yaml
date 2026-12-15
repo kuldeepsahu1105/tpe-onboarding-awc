@@ -8,17 +8,17 @@
 #
 # Keep in sync with imagecatalog.yaml and chartcatalog.yaml.
 charts:
-  - source: "oci://registry.example.invalid/replace-me/chart-1"
+  - source: "oci://registry.example.invalid/replace-me/use-endpoint"
     name: "use-endpoint"
-    version: "1.24.0"
+    version: "1.26.0"
     destination: "oci://${DEST_REGISTRY}/${DEST_NAMESPACE}/charts"
-  - source: "oci://registry.example.invalid/replace-me/chart-2"
+  - source: "oci://registry.example.invalid/replace-me/portal"
     name: "portal"
-    version: "1.8.0"
+    version: "1.8.2"
     destination: "oci://${DEST_REGISTRY}/${DEST_NAMESPACE}/charts"
 
 images:
-  - source: "registry.example.invalid/replace-me/image-1:aws-use-v0.10.7"
-    destination: "${DEST_REGISTRY}/${DEST_NAMESPACE}/images/use:aws-use-v0.10.7"
-  - source: "registry.example.invalid/replace-me/image-2:v0.8.5"
-    destination: "${DEST_REGISTRY}/${DEST_NAMESPACE}/images/environment-portal:v0.8.5"
+  - source: "registry.example.invalid/replace-me/use:aws-use-v0.10.12"
+    destination: "${DEST_REGISTRY}/${DEST_NAMESPACE}/images/use:aws-use-v0.10.12"
+  - source: "registry.example.invalid/replace-me/portal:v0.8.8"
+    destination: "${DEST_REGISTRY}/${DEST_NAMESPACE}/images/environment-portal:v0.8.8"

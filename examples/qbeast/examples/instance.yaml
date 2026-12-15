@@ -1,0 +1,13 @@
+# Example only: replace placeholders and configure the required Harmony reference.
+apiVersion: ecosystem.awc.cloudera.com/v1alpha10
+kind: EngineInstance
+metadata:
+  name: qbeast-ace-instance
+spec:
+  engine: qbeast-ace-engine
+  config:
+    catalogUri: "https://catalog.example.invalid"
+    catalogWarehouse: replace-me
+    warehouseBucket: replace-me
+    storageRegion: replace-me
+    storageAuthType: chain

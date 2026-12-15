@@ -14,7 +14,8 @@ PACKAGES = {
     "qbeast": (
         "README.md", "blueprint.yaml", "engine.yaml", "role.yaml",
         "capabilities.yaml", "oci-register.config.example.yaml",
-        "imagecatalog.yaml", "chartcatalog.yaml", "mirror.yaml", "mirror.sh", "publish.sh",
+        "imagecatalog.yaml", "chartcatalog.yaml", "charts.yaml", "mirror.yaml",
+        "mirror.sh", "publish.sh", "examples/instance.yaml",
     ),
     "sample": (
         "README.md", "blueprint.yaml", "engine.yaml", "role.yaml",

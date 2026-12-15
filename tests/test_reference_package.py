@@ -2,6 +2,7 @@ import io
 from http.server import ThreadingHTTPServer
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -49,6 +50,7 @@ class ReferencePackageTests(unittest.TestCase):
             folder = Path(tmp) / "examples" / "qbeast"
             folder.mkdir(parents=True)
             for name, data in reference_files("qbeast").items():
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
                 (folder / name).write_bytes(data)
             (folder / "blueprint.yaml").write_text(
                 "kind: Blueprint\nspec:\n  instances:\n    - engine: wrong\n"
@@ -60,6 +62,13 @@ class ReferencePackageTests(unittest.TestCase):
     def test_catalog_examples_and_capability_match_engine_references(self):
         files = reference_files("qbeast")
         engine = yaml.safe_load(files["engine.yaml"])["spec"]
+        self.assertIs(engine["metering"]["enabled"], False)
+        self.assertRegex(engine["template"], r"usageMetrics:\s*\n\s*enabled: false\s*\n\s*sendEnabled: false")
+        self.assertIn("https://usage.example.invalid", engine["template"])
+        self.assertEqual(engine["dependencies"], [{
+            "name": "harmonyCatalog", "engine": "harmony-catalog-plugin",
+            "type": "ref", "minimumVersion": "2.0.0-b.88",
+        }])
         images = yaml.safe_load(files["imagecatalog.yaml"])
         charts = yaml.safe_load(files["chartcatalog.yaml"])
         self.assertEqual(images["metadata"]["name"], engine["imageCatalog"])
@@ -77,12 +86,28 @@ class ReferencePackageTests(unittest.TestCase):
     def test_release_and_mirror_plan_match_catalogs(self):
         files = reference_files("qbeast")
         blueprint = yaml.safe_load(files["blueprint.yaml"])
-        instance = blueprint["spec"]["instances"][0]
-        self.assertEqual(instance["minimumVersion"], "1.3.12")
+        instances = {instance["engine"]: instance for instance in blueprint["spec"]["instances"]}
+        self.assertEqual(instances["qbeast-ace-engine"]["minimumVersion"], "1.4.0-rc.10")
+        for engine, version in (("udf-plugin", "2.0.0-b.254"),
+                                ("harmony-catalog-plugin", "2.0.0-b.88")):
+            self.assertEqual(instances[engine]["minimumVersion"], version)
+            self.assertIs(instances[engine]["reuseOnly"], True)
         self.assertEqual(blueprint["spec"]["hardwareTiers"][0]["cluster"]["kubernetesVersion"], "v1.34.3")
         images = yaml.safe_load(files["imagecatalog.yaml"])["spec"]["images"]
         charts = yaml.safe_load(files["chartcatalog.yaml"])["spec"]["charts"]
         plan = yaml.safe_load(files["mirror.yaml"])
+        self.assertEqual({i["id"]: i["tag"] for i in images},
+                         {"use": "aws-use-v0.10.12", "portal": "v0.8.8"})
+        self.assertEqual({c["id"]: c["version"] for c in charts},
+                         {"useEndpoint": "1.26.0", "portal": "1.8.2"})
+        for entry in images + charts:
+            self.assertEqual(entry["registry"], "registry.example.invalid")
+            self.assertTrue(entry["repository"].startswith("replace-me/"))
+        helm_charts = yaml.safe_load(files["charts.yaml"])["charts"]
+        self.assertEqual(
+            {(f'{c["repository"]}/{c["name"]}', c["version"]) for c in helm_charts},
+            {(f'oci://{c["registry"]}/{c["repository"]}', c["version"]) for c in charts},
+        )
         self.assertEqual(
             {f'{i["registry"]}/{i["repository"]}:{i["tag"]}' for i in images},
             {i["source"] for i in plan["images"]},
@@ -98,6 +123,7 @@ class ReferencePackageTests(unittest.TestCase):
             folder = Path(tmp) / "examples" / "qbeast"
             folder.mkdir(parents=True)
             for name, data in reference_files("qbeast").items():
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
                 (folder / name).write_bytes(data)
             role = (folder / "role.yaml").read_text().replace(
                 "  name: qbeast-ace-engine-namespaced-role\nsubjects:",
@@ -140,6 +166,48 @@ class ReferencePackageTests(unittest.TestCase):
             self.assertTrue(calls[0].startswith("helm pull oci://source/chart --version 1.0"))
             self.assertIn("chart-1.0.tgz oci://target/charts", calls[1])
             self.assertEqual(calls[2], "skopeo copy --all docker://source/image:1 docker://target/image:1")
+
+    def test_scripts_reject_placeholder_sources_before_mutation(self):
+        root = ROOT / "examples/qbeast"
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = Path(tmp)
+            log = bindir / "calls"
+            for name in ("helm", "skopeo", "awc-marketplace"):
+                tool = bindir / name
+                tool.write_text('#!/bin/sh\nprintf "%s\\n" called >> "$CALLS"\n')
+                tool.chmod(0o755)
+            env = {**os.environ, "PATH": f'{bindir}:{os.environ["PATH"]}', "CALLS": str(log),
+                   "DEST_REGISTRY": "target", "DEST_NAMESPACE": "demo",
+                   "REGISTRY": "target", "NAMESPACE": "demo"}
+            for script in ("mirror.sh", "publish.sh"):
+                completed = subprocess.run(["bash", str(root / script)], env=env, capture_output=True)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(b"placeholder", completed.stderr.lower())
+                self.assertFalse(log.exists())
+
+    def test_publish_passes_all_blueprint_instances(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = root / "qbeast"
+            shutil.copytree(ROOT / "examples/qbeast", package)
+            for name in ("imagecatalog.yaml", "chartcatalog.yaml"):
+                path = package / name
+                path.write_text(path.read_text().replace("registry.example.invalid", "registry.test")
+                                .replace("replace-me/", "fixtures/"))
+            log = root / "calls"
+            tool = root / "awc-marketplace"
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+            tool.chmod(0o755)
+            env = {**os.environ, "AWC_MARKETPLACE": str(tool), "CALLS": str(log),
+                   "REGISTRY": "target.test", "NAMESPACE": "demo"}
+            result = subprocess.run(["bash", str(package / "publish.sh")], env=env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            calls = log.read_text().splitlines()
+            self.assertEqual(len(calls), 4)
+            self.assertIn("--instance udf=udf-plugin:2.0.0-b.254", calls[-1])
+            self.assertIn("--instance harmony-catalog=harmony-catalog-plugin:2.0.0-b.88", calls[-1])
+            self.assertIn("--instance qbeast-ace-workspace=qbeast-ace-engine:1.4.0-rc.10", calls[-1])
+            self.assertNotIn("--push", calls[-1])
 
     def test_http_download_and_unknown_package(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

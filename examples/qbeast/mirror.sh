@@ -31,6 +31,11 @@ expand() { yq "$1" "$DIR/mirror.yaml" | sed "s|\${DEST_REGISTRY}|$DEST_REGISTRY|
 charts="$(expand '.charts[] | [.source, .name, .version, .destination] | @tsv')"
 images="$(expand '.images[] | [.source, .destination] | @tsv')"
 [ -n "$charts" ] && [ -n "$images" ] || { echo "Mirror plan must include charts and images." >&2; exit 1; }
+case "$charts $images" in
+  *example.invalid*|*replace-me*|*"<"*|*">"*)
+    echo "Replace placeholder mirror locations in a private working copy before mirroring." >&2
+    exit 1 ;;
+esac
 
 while IFS=$'\t' read -r source name version destination; do
   echo "==> chart $name $version -> $destination"

@@ -8,13 +8,14 @@ spec:
 
   imageCatalog: qbeast-ace-default
   chartCatalog: qbeast-ace-charts
+  metering:
+    enabled: false
 
   provides:
-  # One entry per endpoint, as Cloudera's UDF engine does: the Console renders a
-  # comma-separated url as a single link to the combined string. The MCP server is an
-  # mcp-endpoint (a platform Capability), which the Console lists as "MCP Endpoint" with
-  # a copy button: its published URL, behind Knox, for MCP clients such as Claude. No
-  # nlx tag (UDF sets nlx: "true"), so Cloudera's agents don't pick it up.
+  # One entry per endpoint: the Console renders a comma-separated url as a single link
+  # to the combined string. The MCP server is an mcp-endpoint (a platform Capability),
+  # which the Console lists as "MCP Endpoint" with a copy button: its published URL,
+  # behind Knox, for MCP clients. No nlx tag: it isn't offered to the platform's agents.
   - name: qbeastPortal
     capability: landing-page
     value: |
@@ -35,10 +36,14 @@ spec:
       mcp:
         url: "https://{{ .Metadata.Name }}-mcp.{{ .Cluster.DomainName }}"
 
-  # No dependency on the Harmony Catalog: even an optional one keeps the Engine Pending
-  # until harmony-catalog-plugin is installed on the same cluster, and the Console can't
-  # offer an existing catalog instance to a partner blueprint yet. The catalog* settings
-  # name the catalog, e.g. a Harmony Catalog's cluster-local URL on another cluster.
+  # The Iceberg REST catalog: a Harmony Catalog instance, chosen when the workspace is
+  # deployed. The engine stays Pending until harmony-catalog-plugin is installed on the
+  # cluster. The admission webhook wants a camelCase dependency name.
+  dependencies:
+  - name: harmonyCatalog
+    engine: harmony-catalog-plugin
+    type: ref
+    minimumVersion: "2.0.0-b.88"
 
   # The tables' bucket through AWC storage (ABS): the user binds a bucket to the warehouse
   # purpose on the Console's Storage tab, abs-operator grants this instance access through
@@ -73,6 +78,15 @@ spec:
     {{- $restCredential := .Config.catalogCredential }}
     {{- $restOAuthUri := .Config.catalogOAuthServerUri }}
     {{- $restScope := .Config.catalogScope }}
+    {{- /* The Harmony Catalog wins over the catalog* settings: its cluster-local URL, with
+           no credential. index, not .Dependencies.harmonyCatalog, so an unbound
+           dependency is a missing key rather than an error. */}}
+    {{- with index .Dependencies "harmonyCatalog" }}
+    {{- $harmony := .harmonyCatalog }}
+    {{- $restUri = printf "http://%s:%v/api/catalog" $harmony.restApiEndpoint.host $harmony.restApiEndpoint.port }}
+    {{- $restWarehouse = $harmony.catalog }}
+    {{- $restCredential = "" }}
+    {{- end }}
     {{- $warehouse := .Config.warehouseBucket }}
     {{- $s3Region := .Config.storageRegion }}
     {{- $s3AuthType := "chain" }}
@@ -135,11 +149,17 @@ spec:
     {{- end }}
     {{- if eq $updatedAt "null" }}{{ $updatedAt = "" }}{{ end }}
     {{- $pullSecret := "awc-console-registry-creds" }}
-    {{- /* The Console names the instance <cluster>-inst-<blueprint instance>, and
-        the cluster is the first label of its domain. The portal shows the
-        workspace under the blueprint instance's name only. */}}
-    {{- $cluster := .Cluster.DomainName | splitList "." | first }}
-    {{- $workspaceName := .Metadata.Name | trimPrefix (printf "%s-inst-" $cluster) }}
+    {{- /* The Console names the instance <cluster>-inst-<blueprint instance> (earlier
+        Consoles: <cluster>-<blueprint instance>), where the cluster domain's first
+        label is <cluster>-cluster. The portal shows the workspace under the blueprint
+        instance's name only. */}}
+    {{- $cluster := .Cluster.DomainName | splitList "." | first | trimSuffix "-cluster" }}
+    {{- $workspaceName := .Metadata.Name | trimPrefix (printf "%s-inst-" $cluster) | trimPrefix (printf "%s-" $cluster) }}
+    {{- /* Usage billing: the tenant is the AWC organization, the domain's second label
+        (<cluster>.<organization>.<...>); the workspace, <cluster>/<instance>. */}}
+    {{- $domainLabels := .Cluster.DomainName | splitList "." }}
+    {{- $usageTenant := .Cluster.DomainName }}
+    {{- if gt (len $domainLabels) 2 }}{{ $usageTenant = index $domainLabels 1 }}{{ end }}
     {{- range $i, $id := list "useEndpoint" "portal" }}
     {{- $chart := index $.Chart $id }}
     {{- if $i }}
@@ -206,11 +226,18 @@ spec:
         spark:
           kubernetes:
             executor:
-              # Executor scratch disks. The chart defaults to an EKS 'gp3' class.
+              # Executor scratch disks (shuffle, spill): the chart's 2 PVCs per executor,
+              # which Spark creates and deletes with it, so a large run can't fill the
+              # node's disk and get the node's other pods evicted. Disabled: the node's
+              # ephemeral storage (emptyDir). Spark creates an on-demand PVC only for a
+              # named class, so an empty class means block-storage:
+              # instances created before 1.3.13 keep executorStorageClass: "" on upgrade,
+              # since the Console fills defaults only for new settings.
               persistentVolumeClaims:
-                {{- if .Config.executorStorageClass }}
+                {{- if .Config.executorPvcEnabled }}
                 enabled: true
-                storageClass: "{{ .Config.executorStorageClass }}"
+                storageClass: "{{ .Config.executorStorageClass | default "block-storage" }}"
+                diskSize: "{{ .Config.executorPvcSize }}"
                 {{- else }}
                 enabled: false
                 {{- end }}
@@ -226,6 +253,13 @@ spec:
               memory: "{{ .Config.driverMemory }}"
         use:
           connectPort: 15002
+          # Usage reporting is disabled; replace the placeholder only if explicitly approved.
+          usageMetrics:
+            enabled: false
+            sendEnabled: false
+            server: "https://usage.example.invalid"
+            tenantId: "{{ $usageTenant }}"
+            workspaceId: "{{ $cluster }}/{{ $workspaceName }}"
           driver:
             memory: "{{ .Config.driverHeapMemory }}"
             cores: {{ .Config.driverCores }}
@@ -305,7 +339,7 @@ spec:
             {{- if .Config.mcpKnoxOAuth }}
             # Knox mode: the server is the OAuth authorization server MCP clients
             # discover, and has Knox check every token (in-cluster calls skip the
-            # gateway). USE has Knox mode since Qbeast-io/USE#1964 (in v0.10.7).
+            # gateway). USE has Knox mode since v0.10.7.
             - name: KNOX_AUTH_URL
               value: "{{ .Config.knoxAuthUrl }}"
             {{- if .Config.mcpAllowedRedirectUris }}
@@ -329,7 +363,7 @@ spec:
             {{- end }}
           # Each MCP session's shell pod (its Spark driver) and executors. The operator applies
           # the "default" ComputeEngineProfile below; spark.* is its fallback, same sizing.
-          # CPU requests sit 750m under the cores, as on Qbeast's SaaS. On AWC that isn't
+          # CPU requests sit 750m under the cores. On AWC that isn't
           # enough for a pod sized to a node's vCPUs (the platform requests about 1.2 vCPU
           # per node), hence the 4-core executor default.
           spark:
@@ -408,8 +442,7 @@ spec:
           # USE's streaming insights are off, so the portal hides them.
           insights:
             enabled: false
-          # Schema: qbeast-portal apps/dashboard-environment/src/lib/portal-config.ts.
-          # No cloudConfig (account, region) to show, so it matches the
+          # No cloudConfig (account, region) to show: the portal shows its
           # "incomplete environment" variant.
           portalConfig:
             environment:
@@ -454,16 +487,22 @@ spec:
     spec:
       meshMode: Ambient
       enableAWCAuth: true
-      {{- if .Config.mcpKnoxOAuth }}
-      # MCP clients call OAuth discovery, registration and the token endpoint before
-      # they hold a Knox token, so these skip Knox. They hand out nothing without a
-      # code from /authorize, which stays behind the Knox SSO login. notPaths match
-      # on path only: they apply to every host in the namespace.
+      # notPaths skip Knox. They match on path only: they apply to every host in the
+      # namespace, including requests between pods, which go through its waypoint.
       notPaths:
+        # Spark pods' init containers download injected jar bundles from the MCP
+        # service with a bundle download token, not a Knox token. The MCP server
+        # checks that token on every download, and an upload needs a ticket created
+        # behind Knox. Creating an upload (POST /jars) doesn't match and keeps Knox.
+        - /jars/*
+        {{- if .Config.mcpKnoxOAuth }}
+        # MCP clients call OAuth discovery, registration and the token endpoint
+        # before they hold a Knox token. They hand out nothing without a code from
+        # /authorize, which stays behind the Knox SSO login.
         - /.well-known/*
         - /register
         - /token
-      {{- end }}
+        {{- end }}
     ---
     # Public routes on the AWC ingress gateway. Knox authenticates every request
     # (proxy-extauthz picks the topology from x-topology-name). Hostnames stay one
@@ -638,10 +677,9 @@ spec:
         title: MCP OAuth Redirect URIs
 
       # Qbeast backend (USE): the optimization service. Sized for 5 worker nodes of 8 vCPU /
-      # 64 GiB (r6a.2xlarge), where Cloudera's platform pods already request about 18 vCPU
-      # and 28 GiB, leaving about 21 vCPU / 275 GiB. Executors are the internal SaaS
-      # workspace's (2 cores, 24 GiB pod); up to 3, enough to optimize a few tables of
-      # about 50 GB in the background.
+      # 64 GiB (r6a.2xlarge), where the platform's pods already request about 18 vCPU
+      # and 28 GiB, leaving about 21 vCPU / 275 GiB. Executors of 2 cores and a 24 GiB pod;
+      # up to 3, enough to optimize a few tables of about 50 GB in the background.
       driverMemory:
         type: string
         default: "10Gi"
@@ -688,12 +726,11 @@ spec:
         title: Backend Max Executors
 
       # MCP sessions: one Spark driver (shell pod) and its executors per session. They make
-      # the "default" ComputeEngineProfile. The internal SaaS workspace's 8-core executors
-      # (7.25 vCPU requested) fit no 8-vCPU AWC node: the platform's daemonsets already
-      # request about 1.2 vCPU on each. 4-core executors (3.25 vCPU / 28 GiB requested)
-      # fit next to them; 3 per session query tables of about 50 GB. A 4th found no node
-      # with 3.25 vCPU free on qbeastv2-demo: what the platform and the backend leave is
-      # split across nodes.
+      # the "default" ComputeEngineProfile. 8-core executors (7.25 vCPU requested) would
+      # fit no 8-vCPU AWC node: the platform's daemonsets already request about 1.2 vCPU on
+      # each. 4-core executors (3.25 vCPU / 28 GiB requested) fit next to them; 3 per
+      # session query tables of about 50 GB. A 4th may find no node with 3.25 vCPU free:
+      # what the platform and the backend leave is split across nodes.
       mcpDriverMemory:
         type: string
         default: "8g"
@@ -739,11 +776,22 @@ spec:
         description: "MCP sessions: maximum executors per session"
         title: MCP Max Executors
 
+      executorPvcEnabled:
+        type: boolean
+        default: true
+        description: "Give each Spark executor (Qbeast backend and MCP sessions) two scratch volumes (PVCs) for shuffle and spill. Off: the node's disk, which a large run can fill"
+        title: Executor PVCs
       executorStorageClass:
         type: string
-        default: ""
-        description: "StorageClass for executor scratch volumes (2 x 20Gi each). Empty uses the node's ephemeral storage"
-        title: Executor Storage Class
+        default: "block-storage"
+        description: "StorageClass of the executor PVCs. Empty uses block-storage, AWC's EBS class"
+        title: Executor PVC Storage Class
+      executorPvcSize:
+        type: string
+        pattern: "^[0-9]+(Mi|Gi|Ti)$"
+        default: "20Gi"
+        description: "Size of each executor PVC (two per executor), e.g. 20Gi"
+        title: Executor PVC Size
 
   healthChecks:
   - resource:
