@@ -257,7 +257,8 @@ def build_blueprint_instances(form: dict[str, Any]) -> list[dict[str, Any]]:
     def add(inst: dict[str, Any] | None) -> None:
         if not inst:
             return
-        add_instance(instances, inst["name"], inst["engine"], str(inst["minimumVersion"]))
+        add_instance(instances, inst["name"], inst["engine"], str(inst["minimumVersion"]),
+                     inst.get("reuseOnly"))
 
     for ex in bp.get("existingEngines") or []:
         if bp.get("format", "current") == "current" and not (ex.get("minimumVersion") or ex.get("version")):
@@ -267,6 +268,7 @@ def build_blueprint_instances(form: dict[str, Any]) -> list[dict[str, Any]]:
                 "name": ex["name"],
                 "engine": ex["engine"],
                 "minimumVersion": str(ex.get("minimumVersion", ex.get("version", "0.0.0"))),
+                "reuseOnly": ex.get("reuseOnly"),
             }
         )
 
@@ -278,6 +280,7 @@ def build_blueprint_instances(form: dict[str, Any]) -> list[dict[str, Any]]:
                 "name": extra["name"],
                 "engine": extra["engine"],
                 "minimumVersion": str(extra.get("minimumVersion", extra.get("version", "0.0.0"))),
+                "reuseOnly": extra.get("reuseOnly"),
             }
         )
 
@@ -289,13 +292,14 @@ def build_blueprint_instances(form: dict[str, Any]) -> list[dict[str, Any]]:
             if dep.get("type") == "auto" or not dep.get("instance") or not dep.get("minimumVersion"):
                 raise ValueError("A Blueprint dependency instance requires non-auto type, instance and minimumVersion")
             add({"name": dep["instance"], "engine": dep["engine"],
-                 "minimumVersion": str(dep["minimumVersion"])})
+                 "minimumVersion": str(dep["minimumVersion"]), "reuseOnly": dep.get("reuseOnly")})
 
     add(
         {
             "name": instance_name,
             "engine": engine["name"],
             "minimumVersion": version,
+            "reuseOnly": bp.get("reuseOnly"),
         }
     )
     return instances
@@ -518,6 +522,8 @@ def render_blueprint(form: dict[str, Any]) -> str | None:
                 instances=doc["spec"]["instances"],
                 groups=cluster["nodeGroups"],
                 api_version=ACE_API,
+                hardware_tiers=bp.get("hardwareTiers"),
+                ui=bp.get("ui"),
             )
         )
     return yaml_document(doc)
@@ -901,6 +907,25 @@ def generate(form: dict[str, Any], out_dir: Path, dry_run: bool, force: bool) ->
     oci = render_oci_register_config(form)
     if oci:
         outputs.append((out_dir / "oci-register.config.example.yaml", oci, False))
+
+    role_text = next(content for path, content, _ in outputs if path.name == "role.yaml")
+    if role_text is not None:
+        from .rbac import validate_rbac
+        from .validator import ValidationResult, _check_template_permissions, _yaml_with_go_neutralized
+
+        violations, _, _ = validate_rbac(role_text)
+        template = build_engine_template(form)
+        if template:
+            try:
+                docs = list(yaml.safe_load_all(_yaml_with_go_neutralized(template)))
+            except yaml.YAMLError:
+                print("Warning: could not statically check template RBAC; review rendered resources.", file=sys.stderr)
+            else:
+                result = ValidationResult()
+                _check_template_permissions(result, docs, role_text, {"engine": {"template": "helm-simple"}})
+                violations.extend(f.message for f in result.errors)
+        if violations:
+            raise ValueError("Invalid generated RBAC: " + "; ".join(violations))
 
     for path, content, executable in outputs:
         if content is None:

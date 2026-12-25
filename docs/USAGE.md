@@ -137,6 +137,18 @@ the client. For command help, run:
 ./awc help
 ```
 
+The Blueprint creator in the web UI selects underlying engines from imported
+Blueprint YAML or the live Marketplace and can include partner input files.
+The MCP tools `import_blueprint_engines`, `marketplace_blueprints`,
+`marketplace_blueprint_engines`, and `compose_blueprint` expose the same workflow.
+For Marketplace access set `AWC_CONSOLE_URL` and either `AWC_CONSOLE_JWT` or
+`AWC_AUTH_URL`, `AWC_CLIENT_ID`, and `AWC_CLIENT_SECRET` in the MCP server
+environment. Keep credentials out of chat and source control. The Console uses
+`GET /api/v1/console/blueprints` and its version-detail endpoint; access-key
+exchange uses `POST /api/v1/auth/access-keys/token`. The token needs
+`view_marketplace`. URLs must use HTTPS and trusted certificates.
+
 For field-by-field settings, safety checks, and deployment notes, see the
 [detailed onboarding guide](ONBOARDING_GUIDE.md). For how generated files fit
-together, see [How it works](HOW_IT_WORKS.md).
+together, see [How it works](HOW_IT_WORKS.md) and the
+[ACE and AWC reference](ACE_AWC_REFERENCE.md).

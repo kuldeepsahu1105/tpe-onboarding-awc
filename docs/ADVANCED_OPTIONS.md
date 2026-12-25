@@ -24,5 +24,12 @@ first; not every advanced option is consumed by every template.
 | `service.endpointUrl` | Provide the endpoint capability as a URL instead of host. |
 | `provides` | Raw list of `{name, capability, value}` replacing the generated provides. |
 | `capability.schema` | Raw JSON-schema replacing the flat `capability.fields` (for nested contracts). |
+| `capability.value` | Explicit value for the generated capability; use this when schema fields cannot be inferred. |
+| `engine.templateYaml` | Replaces the entire generated `spec.template`; include any needed AuthConfig or HTTPRoute yourself. Helm releases remain separate. |
+| `engine.healthChecks` | Explicit ACE health checks; verify the workload's actual names and readiness. |
+| `helm.additionalCharts` / `helm.releases` | Add chart catalog/mirror entries or replace the default ACE release list. Verify chart IDs and values. |
+| `rbac.namespacedRules` | Additional namespaced RBAC rules for custom resources. Check with `./awc validate-rbac`. |
+| `blueprint.hardwareTiers` / `blueprint.ui` | Explicit current-format hardware tiers and UI metadata. Review per-engine requirements. |
+| `blueprint.reuseOnly` | Reuse policy for the generated Blueprint instance, not an Engine dependency. |
 
 The web UI shows an example and placeholder for every guided question, and has a Back button.

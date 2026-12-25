@@ -66,9 +66,19 @@ def normalize(answers: Manifest) -> Manifest:
     _set(engine, "version", m.get("helm", {}).get("version", "1.0.0"))
 
     _set(engine, "apiVersion", "v1alpha10")
+    if engine.get("templateYaml") is not None and not isinstance(engine["templateYaml"], str):
+        raise ValueError("engine.templateYaml must be a YAML template string")
+    if engine.get("healthChecks") is not None and not isinstance(engine["healthChecks"], list):
+        raise ValueError("engine.healthChecks must be a list")
     m["apiVersion"] = f"ecosystem.awc.cloudera.com/{engine['apiVersion']}"
     _set(engine, "roleStorage", True)
     _set(engine, "configFromRoles", True)
+    rbac = m.setdefault("rbac", {})
+    if not isinstance(rbac, dict):
+        raise ValueError("rbac must be a mapping")
+    _set(rbac, "namespacedRules", [])
+    if not isinstance(rbac["namespacedRules"], list):
+        raise ValueError("rbac.namespacedRules must be a list")
     m.setdefault("provides", [])
     config = m.setdefault("config", {})
     extras = config.get("extras") or []
@@ -89,6 +99,16 @@ def normalize(answers: Manifest) -> Manifest:
         _set(helm, "chart", partner_id)
         _set(helm, "chartId", _camel(helm["chart"]))
         _set(helm, "version", engine["version"])
+        _set(helm, "additionalCharts", [])
+        if not isinstance(helm["additionalCharts"], list):
+            raise ValueError("helm.additionalCharts must be a list")
+        for chart in helm["additionalCharts"]:
+            if not isinstance(chart, dict) or not all(chart.get(k) for k in ("id", "chart", "version")):
+                raise ValueError("Each additional chart needs id, chart and version")
+        releases = helm.get("releases")
+        if releases is not None and (not isinstance(releases, list) or not releases or
+                any(not isinstance(release, dict) or not release.get("chartID") for release in releases)):
+            raise ValueError("helm.releases must be a non-empty list of releases with chartID")
     # Image coordinates always apply, even for native-k8s (which still pulls a
     # container image directly in its Deployment/StatefulSet spec).
     _set(helm, "imageRepository", partner_id)
@@ -109,6 +129,15 @@ def normalize(answers: Manifest) -> Manifest:
     if engine["template"] == "helm-operator":
         _set(operator, "chartId", _camel(operator.get("chartName") or partner_id))
         _set(operator, "namespace", "ace-operators")
+    if engine["template"].startswith("helm"):
+        ids = [helm["chartId"]] + [chart["id"] for chart in helm["additionalCharts"]]
+        if engine["template"] == "helm-operator":
+            ids.append(operator["chartId"])
+        if len(ids) != len(set(ids)):
+            raise ValueError("Chart catalog IDs must be unique")
+        for release in helm.get("releases") or []:
+            if release["chartID"] not in ids:
+                raise ValueError(f"Unknown release chartID: {release['chartID']}")
 
     service = m.setdefault("service", {})
     _set(service, "port", 8080)
@@ -177,6 +206,11 @@ def normalize(answers: Manifest) -> Manifest:
             raise ValueError(f"Unknown dependency type: {dep['type']}")
         if not dep.get("name") or not dep.get("engine"):
             raise ValueError("Each dependency requires a name and engine")
+        if "reuseOnly" in dep:
+            if not isinstance(dep["reuseOnly"], bool):
+                raise ValueError(f"Dependency {dep['name']} reuseOnly must be a boolean")
+            if dep["type"] == "auto" or not dep.get("includeInBlueprint"):
+                raise ValueError(f"Dependency {dep['name']}: reuseOnly applies only to explicitly included ref/optional Blueprint instances")
         dep.setdefault("_instanceExplicit", bool(dep.get("instance")))
         # `instance` is the target's real Blueprint *instance* name (e.g.
         # "keycloak"). Only meaningful for optional/ref
@@ -230,6 +264,9 @@ def normalize(answers: Manifest) -> Manifest:
         mi = mirror.setdefault("image", {})
         _set(mi, "repository", helm.get("imageRepository") or partner_id)
         _set(mi, "tag", helm.get("imageTag"))
+        for chart in helm["additionalCharts"]:
+            if not chart.get("repoUrl"):
+                raise ValueError(f"Additional chart {chart['id']} needs repoUrl when mirroring")
 
     if not images:
         images = _normalize_images(

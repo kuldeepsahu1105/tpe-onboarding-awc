@@ -12,14 +12,13 @@ requiredEngineFields:
   - spec.description
   - spec.imageCatalog
   - spec.provides
-  - spec.healthChecks
   - spec.template
 
 requiredEngineFieldsByTemplate:
-  helm-simple: [spec.chartCatalog]
-  helm-multi-role: [spec.chartCatalog]
-  helm-operator: [spec.chartCatalog]
-  native-k8s: []
+  helm-simple: [spec.chartCatalog, spec.releases]
+  helm-multi-role: [spec.chartCatalog, spec.releases]
+  helm-operator: [spec.chartCatalog, spec.operator, spec.healthChecks]
+  native-k8s: [spec.healthChecks]
 
 requiredBlueprintFields:
   - spec.owner
@@ -45,9 +44,12 @@ allowedTemplateKinds:
   - "v1/Secret"
   - "v1/ConfigMap"
   - "v1/Service"
+  - "v1/ServiceAccount"
   - "v1/PersistentVolumeClaim"
   - "apps/v1/Deployment"
   - "apps/v1/StatefulSet"
+  - "batch/v1/Job"
+  - "batch/v1/CronJob"
   - "source.toolkit.fluxcd.io/v1/HelmRepository"
   - "helm.toolkit.fluxcd.io/v2/HelmRelease"
   - "gateway.networking.k8s.io/v1/HTTPRoute"

@@ -135,14 +135,15 @@ Apply the engine checklists to **each** engine file before composition.
 - An existing-only composition requires explicit `blueprint.nodeGroups`. See
   `examples/polaris-udf.blueprint.input.yaml`; its versions and development
   sizing must be checked against the target platform.
-- A `ref` or `optional` Engine dependency is not bound by listing a Blueprint
-  instance. Set `dependencies.entries[].runtimeInstance` to a verified existing
-  EngineInstance name to include an example runtime binding. Leave it empty
-  when unknown. `auto` dependencies are private and are not listed.
+- Console deployment resolves `ref` and `optional` dependencies by matching
+  their engine name to Blueprint instances. Duplicate instances of the same
+  engine can be ambiguous. Direct EngineInstance deployment requires explicit
+  bindings; set `dependencies.entries[].runtimeInstance` only when the target
+  is known. `auto` dependencies are private and are not Blueprint instances.
 - To request a new dependency instance in a single-engine Blueprint, set
   `includeInBlueprint: true` and provide an explicit `instance` and
-  `minimumVersion`. This does not establish a runtime binding or mean reuse of
-  a shared cluster instance. Optional dependencies are not added implicitly.
+  `minimumVersion`. This alone does not choose an existing running instance.
+  Optional dependencies are not added implicitly.
 - `examples/udf-ref.input.yaml` shows an Engine ref declaration, but does not
   implement a Ranger client or policy provisioning. Supply a real
   `runtimeInstance` only when the target is known.
@@ -161,6 +162,14 @@ directory before regenerating. `blueprint.format: legacy` retains it.
 Scoped ACE RBAC, operator namespace watching, registry enforcement and
 cross-cluster connectivity depend on the target platform and actual charts;
 generated RBAC is a starting point, not proof of chart compatibility.
+
+The Blueprint creator in `./awc ui` can browse the Console Marketplace or
+import a current Blueprint YAML and select its **engines** for a new Blueprint.
+It can also include partner engine input files. Hardware tiers, dependency
+bindings and version floors require review; source Blueprints are not nested
+or automatically merged. `reuseOnly: true` prevents a new installation when an
+eligible deployment exists; if none exists, AWC can still install. `false`
+permits reuse or a new installation and does not force either.
 The current ACE reference uses namespaced write grants and aggregates scoped
 roles; the generated operator ClusterRole no longer adds a broad explicit
 ClusterRoleBinding. Verify the chart's actual resources, service accounts,

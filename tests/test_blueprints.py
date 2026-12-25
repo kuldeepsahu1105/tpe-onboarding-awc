@@ -129,6 +129,46 @@ class BlueprintTests(unittest.TestCase):
                     self.assertIn("chartCatalog", engine["spec"])
                 self.assertTrue(validate_bundle(output, manifest).ok)
 
+    def test_explicit_template_replaces_generated_resources_for_each_engine_class(self):
+        for template in ("helm-simple", "helm-multi-role", "helm-operator", "native-k8s"):
+            answers = copy.deepcopy(self.answers)
+            answers["engine"]["template"] = template
+            answers["engine"]["templateYaml"] = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: custom\n"
+            if template == "helm-operator":
+                answers["operator"] = {"group": "test.example.org", "resource": "widgets", "kind": "Widget",
+                                       "chartRepoUrl": "https://charts.example.test", "chartName": "widgets-operator",
+                                       "chartVersion": "1.0.0"}
+            manifest = normalize(fill_defaults(answers))
+            with self.subTest(template=template), tempfile.TemporaryDirectory() as tmp:
+                render_bundle(manifest, Path(tmp))
+                engine = yaml.safe_load((Path(tmp) / "engine.yaml").read_text())
+                self.assertEqual(yaml.safe_load(engine["spec"]["template"])["metadata"]["name"], "custom")
+                if template in ("helm-simple", "helm-multi-role"):
+                    self.assertTrue(engine["spec"]["releases"])
+
+    def test_multiple_helm_charts_releases_and_non_list_rejection(self):
+        answers = copy.deepcopy(self.answers)
+        answers["helm"]["additionalCharts"] = [
+            {"id": "metrics", "chart": "metrics", "version": "1.0.0", "repoUrl": "https://charts.example.test"}
+        ]
+        manifest = normalize(fill_defaults(answers))
+        primary = manifest["helm"]["chartId"]
+        answers["helm"]["releases"] = [{"chartID": primary, "values": "{}"},
+                                        {"chartID": "metrics", "values": "{}"}]
+        manifest = normalize(fill_defaults(answers))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            render_bundle(manifest, path)
+            engine = yaml.safe_load((path / "engine.yaml").read_text())
+            catalog = yaml.safe_load((path / "chartcatalog.yaml").read_text())
+            self.assertEqual([r["chartID"] for r in engine["spec"]["releases"]], [primary, "metrics"])
+            self.assertIn("metrics", [c["id"] for c in catalog["spec"]["charts"]])
+            self.assertIn("metrics", (path / "mirror.sh").read_text())
+            engine["spec"]["releases"] = {"chartID": primary}
+            (path / "engine.yaml").write_text(yaml.safe_dump(engine))
+            self.assertTrue(any("spec.releases must be a list" in e.message
+                                for e in validate_bundle(path, manifest).errors))
+
     def test_generated_capability_uses_marketplace_filename(self):
         answers = copy.deepcopy(self.answers)
         answers["capability"]["exportsStructuredData"] = True

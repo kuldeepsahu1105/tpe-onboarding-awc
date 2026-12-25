@@ -47,6 +47,9 @@ spec:
         enum: [debug, info, warn, error]
 
   provides:
+[% if provides %]
+[[ provides | toyaml | indent(4, true) ]]
+[% else %]
 [% if service.hasLandingPage %]
     - name: landingPage
       capability: landing-page
@@ -54,12 +57,7 @@ spec:
         url: "https://[[ partner.id ]]-{{ .Metadata.Namespace }}.{{ .Cluster.DomainName }}"
 [% endif %]
 [% if capability.exportsStructuredData %]
-    - name: connection
-      capability: [[ capability.name ]]
-      value: |
-[% for f in capability.fields %]
-        [[ f.name ]]: "{{ .Metadata.Name }}"
-[% endfor %]
+[% include "connection.yaml.j2" %]
 [% else %]
     - name: endpoint
       capability: service
@@ -67,8 +65,12 @@ spec:
         host: "{{ .Metadata.Name }}.{{ .Metadata.Namespace }}.svc.cluster.local"
         port: [[ service.port ]]
 [% endif %]
+[% endif %]
 
   healthChecks:
+[% if engine.healthChecks | default([]) %]
+[[ engine.healthChecks | toyaml | indent(4, true) ]]
+[% else %]
     - resource:
         apiVersion: apps/v1
         kind: Deployment
@@ -76,14 +78,18 @@ spec:
       condition:
         type: Available
         status: "True"
+[% endif %]
 
   template: |
+[% if engine.templateYaml | default("") %]
+[[ engine.templateYaml | indent(4, true) ]]
+[% else %]
     apiVersion: apps/v1
     kind: Deployment
     metadata:
       name: "{{ .Metadata.Name }}-server"
     spec:
-      replicas: "{{ .Config.replicas }}"
+      replicas: {{ .Config.replicas }}
       selector:
         matchLabels:
           app: "{{ .Metadata.Name }}"
@@ -161,4 +167,5 @@ spec:
             - kind: Service
               name: "{{ .Metadata.Name }}"
               port: [[ service.landingPort ]]
+[% endif %]
 [% endif %]

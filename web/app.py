@@ -34,6 +34,7 @@ from onboarding import questions as q
 from onboarding.blueprint_composer import compose_blueprint
 from onboarding.generator import render_bundle
 from onboarding.manifest import normalize
+from onboarding.marketplace import blueprint_engines, blueprint_version, exchange_access_key, list_blueprints
 from onboarding.reference_package import DOWNLOADABLE_PACKAGES, reference_zip
 from onboarding.session import Session
 from onboarding.validator import validate_bundle
@@ -253,9 +254,13 @@ def run_blueprint(blueprint_text: str, engines: dict) -> dict:
     if not isinstance(spec, dict):
         return _fail("blueprint", "blueprint.input.yaml", "The install guide must be named fields. Start with blueprint:.")
     bp = spec.get("blueprint") or {}
+    if not isinstance(bp, dict):
+        return _fail("blueprint", "blueprint.input.yaml", "blueprint must be a mapping")
     for key in ("name", "owner", "displayName"):
         if not bp.get(key):
             problems.append(_problem("blueprint", "blueprint.input.yaml", f"blueprint.{key} is required"))
+    if bp.get("name") and not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", str(bp["name"])):
+        problems.append(_problem("blueprint", "blueprint.input.yaml", "blueprint.name must be a lowercase DNS label"))
     components = spec.get("engines") or []
     if not components:
         problems.append(_problem("blueprint", "blueprint.input.yaml", "engines must list at least one engine"))
@@ -303,6 +308,52 @@ def run_blueprint(blueprint_text: str, engines: dict) -> dict:
         count = len(bundled.get("files") or {})
         bundled["passed"] = f"Check passed. {count} files are ready."
         return bundled
+
+
+def prepare_blueprint(data: dict) -> dict:
+    """Create composer input from reviewed engine choices and explicit sizing."""
+    meta = data.get("blueprint")
+    choices = data.get("choices")
+    engine_files = data.get("engines", {})
+    if not isinstance(meta, dict) or not isinstance(choices, list) or not isinstance(engine_files, dict):
+        raise ValueError("Blueprint details, engine choices and product files are required")
+    bp = {k: str(meta.get(k) or "").strip() for k in
+          ("name", "owner", "displayName", "description", "outcome", "version")}
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", bp["name"]):
+        raise ValueError("Blueprint name must be a lowercase DNS label")
+    if not bp["owner"] or not bp["displayName"] or not bp["version"]:
+        raise ValueError("Owner, display name and version are required")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", bp["version"]):
+        raise ValueError("Blueprint version contains unsupported characters")
+    try:
+        tiers = yaml.safe_load(data.get("hardwareTiers", ""))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid hardware tiers YAML: {exc}") from exc
+    if not isinstance(tiers, list) or not tiers:
+        raise ValueError("Provide a non-empty hardware tiers YAML list")
+    bp["hardwareTiers"] = tiers
+    components = []
+    for choice in choices:
+        if not isinstance(choice, dict):
+            raise ValueError("Each engine choice must be a mapping")
+        for field in ("instance", "engine", "minimumVersion"):
+            value = choice.get(field)
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", value):
+                raise ValueError(f"Engine {field} is required and must use letters, numbers, '.', '_', '+' or '-'")
+        entry = {key: choice[key] for key in ("instance", "engine", "minimumVersion")}
+        if choice.get("reuseOnly") is not None:
+            if not isinstance(choice["reuseOnly"], bool):
+                raise ValueError("reuseOnly must be true or false")
+            entry["reuseOnly"] = choice["reuseOnly"]
+        components.append({"existing": entry})
+    for name, content in engine_files.items():
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml", name)
+                or not isinstance(content, str) or not content.strip()):
+            raise ValueError("Each product file needs a simple YAML filename and non-empty content")
+        components.append({"input": name})
+    if not components:
+        raise ValueError("Select at least one engine or add a product file")
+    return {"ok": True, "blueprint": yaml.safe_dump({"blueprint": bp, "engines": components}, sort_keys=False)}
 
 
 def save_generated_bundle(data: dict) -> dict:
@@ -397,6 +448,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
@@ -447,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path in {"/api/operations", "/api/save-bundle"}:
+        if path in {"/api/operations", "/api/save-bundle", "/api/marketplace"}:
             host = self.headers.get("Host", "")
             port = self.server.server_address[1]
             local_hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
@@ -518,6 +570,20 @@ class Handler(BaseHTTPRequestHandler):
             return run_answers(loaded)
         if path == "/api/run-blueprint":
             return run_blueprint(d["blueprint"], d.get("engines", {}))
+        if path == "/api/import-blueprint":
+            return {"ok": True, "engines": blueprint_engines(d.get("yaml", ""))}
+        if path == "/api/prepare-blueprint":
+            return prepare_blueprint(d)
+        if path == "/api/marketplace":
+            base, token = d.get("url"), d.get("token")
+            if d.get("action") == "exchange":
+                auth = exchange_access_key(d.get("authUrl"), d.get("clientId"), d.get("clientSecret"))
+                return {"ok": True, "token": auth["access_token"], "expiresIn": auth.get("expires_in")}
+            if d.get("action") == "list":
+                return {"ok": True, **list_blueprints(base, token, d.get("offset", 0))}
+            if d.get("action") == "detail":
+                return {"ok": True, "detail": blueprint_version(base, token, d.get("blueprintId"), d.get("versionId"))}
+            return {"ok": False, "error": "Unknown catalog action"}
         if path == "/api/save-bundle":
             return save_generated_bundle(d)
         if path == "/api/operations":

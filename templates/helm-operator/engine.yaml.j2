@@ -7,6 +7,7 @@ metadata:
 spec:
   displayName: "[[ engine.displayName ]]"
   description: "[[ engine.description ]]"
+  operator: "[[ partner.id ]]-operator"
   # Custom resource the [[ operator.chartName ]] Operator reconciles.
   # operator.group, operator.kind, and operator.resource come from the input.
   # Swap the CEL expression for a condition check when the CR uses status.conditions.
@@ -47,19 +48,30 @@ spec:
         description: "Persistent volume size"
 
   provides:
+[% if provides %]
+[[ provides | toyaml | indent(4, true) ]]
+[% else %]
 [% if service.hasLandingPage %]
     - name: landingPage
       capability: landing-page
       value: |
         url: "https://[[ partner.id ]]-{{ .Metadata.Namespace }}.{{ .Cluster.DomainName }}"
 [% endif %]
+[% if capability.exportsStructuredData %]
+[% include "connection.yaml.j2" %]
+[% else %]
     - name: endpoint
       capability: service
       value: |
         host: "{{ .Metadata.Name }}.{{ .Metadata.Namespace }}.svc.cluster.local"
         port: [[ service.port ]]
+[% endif %]
+[% endif %]
 
   healthChecks:
+[% if engine.healthChecks | default([]) %]
+[[ engine.healthChecks | toyaml | indent(4, true) ]]
+[% else %]
 [% if operator.group is defined and operator.kind is defined and operator.group and operator.kind %]
     - resource:
         apiVersion: "[[ operator.group ]]/v1"
@@ -70,8 +82,12 @@ spec:
         has(resource.status.phase) &&
         resource.status.phase == "Ready"
 [% endif %]
+[% endif %]
 
   template: |
+[% if engine.templateYaml | default("") %]
+[[ engine.templateYaml | indent(4, true) ]]
+[% else %]
 [% if operator.group is defined and operator.kind is defined and operator.group and operator.kind %]
     apiVersion: [[ operator.group ]]/v1
     kind: [[ operator.kind ]]
@@ -108,4 +124,5 @@ spec:
             - kind: Service
               name: "{{ .Metadata.Name }}"
               port: [[ service.landingPort ]]
+[% endif %]
 [% endif %]

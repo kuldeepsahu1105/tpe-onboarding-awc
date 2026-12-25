@@ -34,6 +34,7 @@ more than one engine into a single session. See ``docs/AWC_CONCEPTS.md``.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -43,6 +44,8 @@ from mcp.server.fastmcp import FastMCP
 from onboarding import questions as q
 from onboarding.generator import render_bundle
 from onboarding.manifest import normalize
+from onboarding.marketplace import blueprint_engines, blueprint_version, exchange_access_key, list_blueprints
+from onboarding.rbac import validate_rbac
 from onboarding.session import Session
 from onboarding.validator import validate_bundle as _validate_bundle
 
@@ -146,7 +149,8 @@ def add_dependency(
 
     instance: optional real target EngineInstance name for the example binding.
     minimum_version: optional verified engine version floor for ref/optional.
-    Listing an instance in a Blueprint does not establish a runtime binding.
+    Console deployment resolves ref/optional dependencies by engine name among
+    Blueprint instances. Direct EngineInstance deployment requires bindings.
     """
     session = Session.load(session_id)
     entries = q._get(session.answers, "dependencies.entries") or []
@@ -246,6 +250,56 @@ def compose_blueprint(blueprint_yaml_path: str, out_dir: Optional[str] = None) -
     from onboarding.blueprint_composer import compose_blueprint as _compose
 
     return _compose(Path(blueprint_yaml_path), Path(out_dir) if out_dir else DEFAULT_OUT)
+
+
+@mcp.tool()
+def import_blueprint_engines(blueprint_yaml: str) -> list[dict]:
+    """Extract engine choices from a current Blueprint YAML, not a nested Blueprint.
+
+    Review versions, dependency bindings and hardware tiers before composing.
+    """
+    return blueprint_engines(blueprint_yaml)
+
+
+@mcp.tool()
+def marketplace_blueprints(offset: int = 0) -> dict:
+    """List a page of AWC Console Marketplace Blueprints.
+
+    Set AWC_CONSOLE_URL and either AWC_CONSOLE_JWT or all of AWC_AUTH_URL,
+    AWC_CLIENT_ID and AWC_CLIENT_SECRET in the MCP server environment.
+    Never pass credentials in tool arguments or conversation.
+    """
+    return list_blueprints(os.environ.get("AWC_CONSOLE_URL", ""), _marketplace_token(), offset)
+
+
+def _marketplace_token() -> str:
+    token = os.environ.get("AWC_CONSOLE_JWT")
+    if token:
+        return token
+    return exchange_access_key(os.environ.get("AWC_AUTH_URL", ""),
+                               os.environ.get("AWC_CLIENT_ID", ""),
+                               os.environ.get("AWC_CLIENT_SECRET", ""))["access_token"]
+
+
+@mcp.tool()
+def marketplace_blueprint_engines(blueprint_id: int, version_id: int) -> dict:
+    """Get Marketplace version engine choices and compatible versions.
+
+    Uses the same server-environment credentials as marketplace_blueprints.
+    Select and verify versions and hardware before composing a new Blueprint.
+    """
+    return blueprint_version(os.environ.get("AWC_CONSOLE_URL", ""), _marketplace_token(),
+                             blueprint_id, version_id)
+
+
+@mcp.tool()
+def validate_engine_rbac(role_yaml: str, privileged: bool = False) -> dict:
+    """Check Roles against the offline ACE Hub RBAC policy snapshot.
+
+    This is not a live admission or workload-permission check.
+    """
+    errors, cluster_roles, roles = validate_rbac(role_yaml, privileged=privileged)
+    return {"ok": not errors, "errors": errors, "cluster_roles": cluster_roles, "roles": roles}
 
 
 @mcp.tool()

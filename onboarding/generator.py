@@ -150,6 +150,15 @@ def render_bundle(manifest: Manifest, output_dir: Path) -> dict[str, str]:
                         "version": str(helm["version"]),
                     }
                 ]
+                charts.extend(
+                    {
+                        "id": chart["id"],
+                        "registry": manifest["publish"]["destinationRegistry"],
+                        "repository": f'{manifest["publish"]["namespace"]}/charts/{chart["chart"]}',
+                        "version": str(chart["version"]),
+                    }
+                    for chart in helm["additionalCharts"]
+                )
                 if template_class == "helm-operator":
                     operator = manifest["operator"]
                     charts.append(

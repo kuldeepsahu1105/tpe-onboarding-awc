@@ -42,6 +42,10 @@ See available starting points:
 ./awc examples
 ```
 
+Check an existing engine's RBAC offline with `./awc validate-rbac path/to/role.yaml`.
+Generated bundles are checked automatically. See [RBAC validation](docs/RBAC_VALIDATION.md)
+for the rules and limitations.
+
 ## Copy, preview, and publish
 
 Review the scripts first. `publish` without `--push` runs a preview using the

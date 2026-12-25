@@ -1,0 +1,18 @@
+    - name: connection
+      capability: [[ capability.name ]]
+      value: |
+[% if capability.value | default("") %]
+[[ capability.value | indent(8, true) ]]
+[% elif capability.fields %]
+[% for f in capability.fields %]
+[% if f.name == "host" and f.type == "string" %]
+        host: "{{ .Metadata.Name }}.{{ .Metadata.Namespace }}.svc.cluster.local"
+[% elif f.name == "port" and f.type == "integer" %]
+        port: [[ service.port ]]
+[% else %]
+        [[ f.name ]]: "<set-[[ f.name ]]>"
+[% endif %]
+[% endfor %]
+[% else %]
+        "<define-capability-value>": "<define-capability-value>"
+[% endif %]

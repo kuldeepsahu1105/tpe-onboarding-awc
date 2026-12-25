@@ -47,6 +47,10 @@ ul.ready li{margin:8px 0}
 pre{background:#1B1B1B;color:#f2f2f2;padding:12px;border-radius:6px;overflow:auto;max-height:420px;font-size:13px;white-space:pre-wrap;word-break:break-word}
 .tabs{display:flex;flex-wrap:wrap;gap:8px}.tabs button.on{background:#fff;color:#5555f9;border-bottom:3px solid #5555f9}
 .engine-input{margin-top:16px;padding-top:16px;border-top:1px solid #E4E6EB}
+.choice-row{border-top:1px solid #E4E6EB;padding:12px 0}
+.choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.choice-grid label{margin:4px 0}
+.choice-row button{margin-top:12px}
 @media(max-width:640px){
  .shell{padding:0 16px}
  header .shell{gap:10px}
@@ -57,6 +61,7 @@ pre{background:#1B1B1B;color:#f2f2f2;padding:12px;border-radius:6px;overflow:aut
  .session input{width:100%;flex:1 1 100%}
  .row button,.actions button{flex:1 1 100%}
  textarea{min-height:180px}
+ .choice-grid{grid-template-columns:1fr}
 }
 </style></head><body>
 <header>
@@ -70,6 +75,7 @@ pre{background:#1B1B1B;color:#f2f2f2;padding:12px;border-radius:6px;overflow:aut
  <button type="button" data-t="guided" class="on" aria-pressed="true" aria-controls="guided">Guided questions</button>
  <button type="button" data-t="yaml" aria-pressed="false" aria-controls="yaml">Paste YAML</button>
  <button type="button" data-t="bp" aria-pressed="false" aria-controls="bp">Install guide</button>
+ <button type="button" data-t="creator" aria-pressed="false" aria-controls="creator">Blueprint creator</button>
  <button type="button" data-t="publish" aria-pressed="false" aria-controls="publish">Registry actions</button>
  <button type="button" data-t="catalog" aria-pressed="false" aria-controls="catalog">Marketplace</button>
 </nav>
@@ -102,6 +108,61 @@ pre{background:#1B1B1B;color:#f2f2f2;padding:12px;border-radius:6px;overflow:aut
  <button type="button" class="p" onclick="runBp()">Create and check files</button></div>
  <p class="help">The install guide and each product file are checked first. Files are created only if all checks pass. Nothing is uploaded.</p>
 </section>
+<section id="creator" class="card hide">
+ <h3>Create a Blueprint from engines</h3>
+ <p>Choose engines from Marketplace Blueprints, import a Blueprint YAML, or add an engine by name. This creates a new Blueprint referencing the selected engines; it does not nest or deploy the source Blueprints.</p>
+ <div class="choice-grid">
+  <div><label for="bc-name">Blueprint name</label><input id="bc-name" placeholder="my-suite"></div>
+  <div><label for="bc-display">Display name</label><input id="bc-display" placeholder="My suite"></div>
+  <div><label for="bc-owner">Owner</label><input id="bc-owner" placeholder="Organization"></div>
+ </div>
+ <div class="choice-grid">
+  <div><label for="bc-version">Publish version</label><input id="bc-version" value="1.0.0"></div>
+  <div><label for="bc-outcome">Outcome</label><input id="bc-outcome"></div>
+  <div><label for="bc-description">Description</label><input id="bc-description"></div>
+ </div>
+ <h3>Find engines</h3>
+ <details>
+  <summary>Browse the live AWC Marketplace</summary>
+  <p class="help">Connect to the AWC Console with an HTTPS URL and JWT with Marketplace access. The token stays in this page's memory and is sent only to the local workbench and the specified Console. Close or clear the page to discard it.</p>
+  <label for="bc-url">Console URL</label><input id="bc-url" type="url" placeholder="https://console.example.com" autocomplete="url">
+  <label for="bc-token">Console JWT</label><input id="bc-token" type="password" autocomplete="off">
+  <details>
+   <summary>Or exchange access key credentials</summary>
+   <p class="help">The Auth service exchanges your client ID and secret for a short-lived JWT. The secret is cleared after a successful exchange and is not saved.</p>
+   <label for="bc-auth-url">Auth service URL</label><input id="bc-auth-url" type="url" placeholder="https://auth.example.com" autocomplete="url">
+   <label for="bc-client-id">Client ID</label><input id="bc-client-id" autocomplete="off">
+   <label for="bc-client-secret">Client secret</label><input id="bc-client-secret" type="password" autocomplete="off">
+   <div class="row"><button type="button" class="s" onclick="exchangeAccessKey()">Get short-lived JWT</button></div>
+  </details>
+  <div class="row"><button type="button" class="s" onclick="catalogPage(0)">Load Marketplace Blueprints</button><button type="button" class="s" onclick="$('bc-token').value=''">Clear token</button></div>
+  <div id="bc-market-status" class="help" role="status" aria-live="polite"></div>
+  <div id="bc-market"></div>
+  <div id="bc-market-pages" class="row"></div>
+  <div id="bc-market-engines"></div>
+ </details>
+ <details>
+  <summary>Import engines from a Blueprint YAML</summary>
+  <p class="help">Only engine names, instance names, minimum versions and reuse settings are imported. Review dependencies and sizing separately.</p>
+  <label for="bc-file">Blueprint YAML file</label><input id="bc-file" type="file" accept=".yaml,.yml,text/yaml">
+  <label for="bc-import">Or paste Blueprint YAML</label><textarea id="bc-import"></textarea>
+  <button type="button" class="s" onclick="importBlueprint()">Read engines</button>
+  <div id="bc-import-result" role="status" aria-live="polite"></div>
+ </details>
+ <h3>Selected engines</h3>
+ <p class="help">For reuse-only, AWC can still install when no eligible deployment exists. Allow reuse permits a new deployment or reuse; it does not force either choice. Verify version floors and dependencies.</p>
+ <div id="bc-selected"></div>
+ <button type="button" class="s" onclick="addChoice()">Add engine by name</button>
+ <h3>New partner engines</h3>
+ <p class="help">Optionally add onboarding input files. Each is generated with the Blueprint.</p>
+ <div id="bc-inputs"></div><button type="button" class="s" onclick="addEng('','','bc-inputs')">Add product input file</button>
+ <h3>Hardware tiers</h3>
+ <p class="help">Paste the complete <code>spec.hardwareTiers</code> YAML list for this new Blueprint. Review sizing and exclusive node groups for the selected engines; source Blueprint tiers are not merged automatically.</p>
+ <label for="bc-tiers">Hardware tiers YAML list</label><textarea id="bc-tiers" placeholder="- name: default&#10;  cluster:&#10;    nodeGroups: [...]"></textarea>
+ <div id="bc-error" class="err" role="alert"></div>
+ <div class="row"><button type="button" class="p" onclick="runCreator()">Create and check files</button></div>
+ <p class="help">No deployment or upload occurs. Check chart values, dependencies, permissions and sizing on the target platform before publishing.</p>
+</section>
 <section id="publish" class="card hide">
  <h3>Send your files to a registry</h3>
  <p class="help">Save checked files in the project's <code>output/</code> folder first. The workbench checks them again and will not replace an existing folder.</p>
@@ -130,14 +191,14 @@ pre{background:#1B1B1B;color:#f2f2f2;padding:12px;border-radius:6px;overflow:aut
 </section>
 <section id="catalog" class="card hide">
  <h3>Marketplace listings</h3>
- <p>This workbench is not connected to the live Marketplace, so it does not ask for or store your sign-in details.</p>
+ <p>Use the Blueprint creator to browse a live Marketplace with a Console URL and JWT. This page does not store your sign-in details.</p>
  <p class="help">After uploading, use your usual Marketplace tools to check the listing. You can create, check, save, copy, and upload files here.</p>
 </section>
 <section id="result" class="card hide"></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const api=async(p,b)=>{const r=await fetch(p,b?{method:'POST',body:JSON.stringify(b)}:{});return r.json()};
+const api=async(p,b)=>{const r=await fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});return r.json()};
 const operationNames={
  'mirror':'copy images and charts','publish-dry-run':'check the upload','publish':'upload files',
  'registry-init':'create the settings file','registry-plan':'preview registry changes',
@@ -166,7 +227,7 @@ async function runOperation(action){
 }
 function showTab(name){
  document.querySelectorAll('nav button').forEach(x=>{x.classList.toggle('on',x.dataset.t===name);x.setAttribute('aria-pressed',x.dataset.t===name?'true':'false')});
- ['guided','yaml','bp','publish','catalog'].forEach(t=>$(t).classList.toggle('hide',t!==name));
+ ['guided','yaml','bp','creator','publish','catalog'].forEach(t=>$(t).classList.toggle('hide',t!==name));
 }
 function openTab(name){
  const panel=$(name);
@@ -208,7 +269,7 @@ async function submitQ(){
  if(cur.id==='dependencies.hasAny'&&v===true)return depForm();
  loadQ()}
 function depForm(){
- $('qbox').innerHTML=`<h3>Dependencies on other engines</h3><div class="help">auto = private; optional/ref = runtime references. Listing an engine in a Blueprint does not bind it to a shared instance.</div>
+ $('qbox').innerHTML=`<h3>Dependencies on other engines</h3><div class="help">auto = private; optional/ref = runtime references. Console deployment resolves references by engine name among Blueprint instances; direct EngineInstance deployments need explicit bindings.</div>
  <label>Name (key used in templates)</label><input id="dn" placeholder="database"><label>Engine resource name</label><input id="de" placeholder="cde-ace-engine">
  <label>Type</label><select id="dt"><option>auto</option><option>optional</option><option>ref</option></select>
  <label>Minimum engine version for ref/optional (if known)</label><input id="dm" placeholder="1.6.0">
@@ -238,23 +299,108 @@ async function runYaml(){
  saveSource={kind:'yaml',yaml:yamlText};
  show(r)}
 let engineInputCount=0;
-function addEng(name='',text=''){
+function addEng(name='',text='',container='engs'){
  const d=document.createElement('div'),id=++engineInputCount;d.className='engine-input';
  d.innerHTML=`<label for="engine-name-${id}">Product detail filename</label><input id="engine-name-${id}" placeholder="db.input.yaml" value="${esc(name)}"><label for="engine-yaml-${id}">Product details in YAML</label><textarea id="engine-yaml-${id}" style="min-height:120px;margin-top:6px">${esc(text)}</textarea><div class="err" role="alert"></div>`;
- $('engs').appendChild(d)}
+ $(container).appendChild(d)}
 async function runBp(){
  const engines={};
- $('engs').querySelectorAll('.card').forEach(c=>{const i=c.querySelector('input'),t=c.querySelector('textarea');if(i.value)engines[i.value]=t.value;const er=c.querySelector('.err');if(er)er.textContent=''});
+ $('engs').querySelectorAll('.engine-input').forEach(c=>{const i=c.querySelector('input'),t=c.querySelector('textarea');if(i.value)engines[i.value]=t.value;const er=c.querySelector('.err');if(er)er.textContent=''});
  const blueprint=$('bpta').value;
  const r=await api('/api/run-blueprint',{blueprint,engines});
  if(failed(r)){
   const ps=problemsOf(r);
   paintProblems('bpErr',ps.filter(p=>p.field==='blueprint'||p.file==='blueprint.input.yaml'||!p.field));
-  $('engs').querySelectorAll('.card').forEach(c=>{const name=c.querySelector('input').value;const hit=ps.filter(p=>p.field===name||p.file===name);const er=c.querySelector('.err');if(er)er.textContent=hit.map(p=>p.message).join(' ')});
+  $('engs').querySelectorAll('.engine-input').forEach(c=>{const name=c.querySelector('input').value;const hit=ps.filter(p=>p.field===name||p.file===name);const er=c.querySelector('.err');if(er)er.textContent=hit.map(p=>p.message).join(' ')});
   return}
  $('bpErr').textContent='';
  saveSource={kind:'blueprint',blueprint,engines};
  show(r)}
+let choiceCount=0, catalogItems=[];
+function addChoice(choice={}){
+ const row=document.createElement('div'),id=++choiceCount;row.className='choice-row';
+ row.innerHTML=`<div class="choice-grid">
+ <div><label for="ci-${id}">Instance name</label><input id="ci-${id}" class="ci" value="${esc(choice.instance||'')}"></div>
+ <div><label for="ce-${id}">Engine resource name</label><input id="ce-${id}" class="ce" value="${esc(choice.engine||'')}"></div>
+ <div><label for="cv-${id}">Minimum engine version</label><input id="cv-${id}" class="cv" value="${esc(choice.minimumVersion||'')}"></div></div>
+ <label for="cr-${id}">Reuse policy</label><select id="cr-${id}" class="cr"><option value="">Use platform default</option><option value="false">Allow reuse or new</option><option value="true">Reuse only when eligible</option></select>
+ <button class="s" type="button">Remove engine</button>`;
+ row.querySelector('.cr').value=choice.reuseOnly===true?'true':choice.reuseOnly===false?'false':'';
+ row.querySelector('button').onclick=()=>row.remove();$('bc-selected').appendChild(row);
+}
+async function importBlueprint(){
+ const box=$('bc-import-result');box.className='help';box.textContent='Reading Blueprint…';
+ try{
+  const file=$('bc-file').files[0],text=file?await file.text():$('bc-import').value;
+  const r=await api('/api/import-blueprint',{yaml:text});
+  if(failed(r))throw new Error(r.error||'Could not read the Blueprint.');
+  box.textContent='Choose the engines to add; review the versions and reuse settings.';
+  r.engines.forEach(e=>{const b=document.createElement('button');b.type='button';b.className='s';b.textContent=`Add ${e.instance} (${e.engine})`;b.onclick=()=>addChoice(e);box.appendChild(document.createTextNode(' '));box.appendChild(b)});
+ }catch(e){box.className='err';box.textContent=e.message}
+}
+function marketRequest(extra){return api('/api/marketplace',{url:$('bc-url').value.trim(),token:$('bc-token').value,...extra})}
+async function exchangeAccessKey(){
+ const status=$('bc-market-status');status.className='help';status.textContent='Exchanging access key…';
+ try{
+  const r=await marketRequest({action:'exchange',authUrl:$('bc-auth-url').value.trim(),clientId:$('bc-client-id').value,clientSecret:$('bc-client-secret').value});
+  if(failed(r))throw new Error(r.error||'Access key exchange failed.');
+  $('bc-token').value=r.token;$('bc-client-secret').value='';
+  status.textContent='JWT received. Load Marketplace Blueprints before it expires.';
+ }catch(e){status.className='err';status.textContent=e.message}
+}
+async function catalogPage(offset){
+ const status=$('bc-market-status');status.className='help';status.textContent='Loading Marketplace…';
+ $('bc-market').replaceChildren();$('bc-market-engines').replaceChildren();$('bc-market-pages').replaceChildren();
+ try{
+  const r=await marketRequest({action:'list',offset});if(failed(r))throw new Error(r.error||'Could not load Marketplace.');
+  catalogItems=r.data;status.textContent=r.data.length?'Select a Blueprint version to see its engines.':'No Marketplace Blueprints found.';
+  r.data.forEach((bp,index)=>{
+   const row=document.createElement('div');row.className='choice-row';
+   const title=document.createElement('strong');title.textContent=bp.display_name||bp.name;
+   const detail=document.createElement('p');detail.className='help';detail.textContent=[bp.owner,bp.description].filter(Boolean).join(' — ');
+   const label=document.createElement('label');label.htmlFor=`bpv-${index}`;label.textContent='Blueprint version';
+   const select=document.createElement('select');select.id=label.htmlFor;
+   (bp.versions||[]).forEach(v=>{const option=document.createElement('option');option.value=String(v.blueprint_version_id);option.textContent=v.version;select.appendChild(option)});
+   const button=document.createElement('button');button.type='button';button.className='s';button.textContent='Show engines';button.disabled=!select.options.length;
+   button.onclick=()=>loadCatalogEngines(Number(bp.blueprint_id),Number(select.value));
+   row.append(title,detail,label,select,button);$('bc-market').appendChild(row);
+  });
+  const p=r.pagination;
+  if(offset>0){const prev=document.createElement('button');prev.className='s';prev.textContent='Previous';prev.onclick=()=>catalogPage(Math.max(0,offset-100));$('bc-market-pages').appendChild(prev)}
+  if(offset+r.data.length<p.total){const next=document.createElement('button');next.className='s';next.textContent='Next';next.onclick=()=>catalogPage(offset+r.data.length);$('bc-market-pages').appendChild(next)}
+ }catch(e){status.className='err';status.textContent=e.message}
+}
+async function loadCatalogEngines(blueprintId,versionId){
+ const box=$('bc-market-engines');box.textContent='Loading engines…';
+ try{
+  const r=await marketRequest({action:'detail',blueprintId,versionId});if(failed(r))throw new Error(r.error||'Could not load engines.');
+  box.replaceChildren();const info=document.createElement('p');info.className='help';info.textContent='Select a compatible version as the minimum. Verify dependencies and sizing before publishing.';box.appendChild(info);
+  (r.detail.engines||[]).forEach((engine,index)=>{
+   const row=document.createElement('div');row.className='choice-row';
+   const title=document.createElement('strong');title.textContent=`${engine.instance_name} — ${engine.display_name||engine.name}`;
+   const label=document.createElement('label');label.htmlFor=`eng-version-${index}`;label.textContent='Minimum version';
+   const select=document.createElement('select');select.id=label.htmlFor;
+   (engine.compatible_versions||[]).forEach(v=>{const option=document.createElement('option');option.value=v.version;option.textContent=v.version;select.appendChild(option)});
+   const b=document.createElement('button');b.className='s';b.textContent='Add engine';b.type='button';b.disabled=!select.options.length;
+   b.onclick=()=>addChoice({instance:engine.instance_name,engine:engine.name,minimumVersion:select.value});
+   row.append(title,label,select,b);if(!select.options.length){const warning=document.createElement('p');warning.className='err';warning.textContent='No compatible versions are available in this catalog.';row.appendChild(warning)}box.appendChild(row);
+  });
+ }catch(e){box.className='err';box.textContent=e.message}
+}
+async function runCreator(){
+ const error=$('bc-error');error.textContent='';
+ const choices=Array.from($('bc-selected').querySelectorAll('.choice-row'),row=>({instance:row.querySelector('.ci').value.trim(),engine:row.querySelector('.ce').value.trim(),minimumVersion:row.querySelector('.cv').value.trim(),reuseOnly:row.querySelector('.cr').value===''?null:row.querySelector('.cr').value==='true'}));
+ const engines={};let invalidFile=false;
+ $('bc-inputs').querySelectorAll('.engine-input').forEach(row=>{const name=row.querySelector('input').value.trim();if(!name||Object.hasOwn(engines,name))invalidFile=true;else engines[name]=row.querySelector('textarea').value});
+ if(invalidFile){error.textContent='Every product input needs a unique filename.';return}
+ try{
+  const prepared=await api('/api/prepare-blueprint',{blueprint:{name:$('bc-name').value,displayName:$('bc-display').value,owner:$('bc-owner').value,version:$('bc-version').value,description:$('bc-description').value,outcome:$('bc-outcome').value},choices,engines,hardwareTiers:$('bc-tiers').value});
+  if(failed(prepared))throw new Error(prepared.error||'Could not prepare Blueprint.');
+  const blueprint=prepared.blueprint,r=await api('/api/run-blueprint',{blueprint,engines});
+  if(failed(r))throw new Error(problemsOf(r).map(p=>p.message).join(' ')||'The Blueprint did not pass validation.');
+  saveSource={kind:'blueprint',blueprint,engines};show(r);
+ }catch(e){error.textContent=e.message||'The workbench request failed.'}
+}
 function suggestedFolder(name){
  const slug=String(name||'my-product').toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,63).replace(/-+$/g,'');
  return slug||'my-product'}
@@ -272,7 +418,7 @@ function show(r){
   '<p class="help">Save the checked files in the project output folder. Existing folders are never replaced.</p>'+
   '<div class="row"><button type="button" class="p" onclick="saveBundle()">Save on this computer</button><button type="button" class="s" onclick="dl()">Download ZIP</button></div>'+
   '<p id="saveStatus" class="help" role="status" aria-live="polite"></p>'+
-  '<p class="ok">Validation passed. '+names.length+' '+(names.length===1?'file is':'files are')+' ready to save or download.</p>'+
+  '<p class="ok">Static checks passed. '+names.length+' '+(names.length===1?'file is':'files are')+' ready to save or download. Verify referenced engines, sizing and runtime behavior on the target platform.</p>'+
   '<div class="row"><button type="button" class="s" id="open-publish" onclick="openTab(\'publish\')">Continue to registry actions</button></div>';
  el.innerHTML=h;window._f=r.files;window._z=r.zip;window._n=names;if(names.length)tab(0);el.scrollIntoView()}
 async function saveBundle(){

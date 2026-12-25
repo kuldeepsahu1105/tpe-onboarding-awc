@@ -74,12 +74,7 @@ spec:
 
   provides:
 [% if provides %]
-[% for pr in provides %]
-    - name: [[ pr.name ]]
-      capability: [[ pr.capability ]]
-      value: |
-[[ pr.value | indent(8, true) ]]
-[% endfor %]
+[[ provides | toyaml | indent(4, true) ]]
 [% else %]
 [% if service.hasLandingPage %]
     - name: landingPage
@@ -88,12 +83,7 @@ spec:
         url: "https://[[ service.landingHost ]]"
 [% endif %]
 [% if capability.exportsStructuredData %]
-    - name: connection
-      capability: [[ capability.name ]]
-      value: |
-[% for f in capability.fields %]
-        [[ f.name ]]: "{{ .Metadata.Name }}"
-[% endfor %]
+[% include "connection.yaml.j2" %]
 [% elif service.endpointUrl %]
     - name: endpoint
       capability: endpoint
@@ -108,56 +98,17 @@ spec:
 [% endif %]
 [% endif %]
 
+[% if engine.healthChecks | default([]) %]
   healthChecks:
-    - resource:
-        apiVersion: helm.toolkit.fluxcd.io/v2
-        kind: HelmRelease
-        name: "{{ .Metadata.Name }}"
-      condition:
-        type: Ready
-        status: "True"
+[[ engine.healthChecks | toyaml | indent(4, true) ]]
+[% endif %]
 
-  template: |
-    apiVersion: security.awc.cloudera.com/v1alpha1
-    kind: AuthConfig
-    metadata:
-      name: default
-      namespace: "{{ .Metadata.Namespace }}"
-    spec:
-      meshMode: Ambient
-      enableAWCAuth: false
-    ---
-    apiVersion: source.toolkit.fluxcd.io/v1
-    kind: HelmRepository
-    metadata:
-      name: "{{ .Metadata.Name }}-repo"
-    spec:
-      interval: 5m
-      type: oci
-      url: oci://{{ .Chart.[[ helm.chartId ]].registry }}/{{ dir .Chart.[[ helm.chartId ]].repository }}
-    ---
-    apiVersion: helm.toolkit.fluxcd.io/v2
-    kind: HelmRelease
-    metadata:
-      name: "{{ .Metadata.Name }}"
-    spec:
-      interval: 1m
-      timeout: 20m
-      install:
-        createNamespace: true
-        timeout: 15m
-        remediation:
-          retries: 3
-      targetNamespace: "{{ .Metadata.Namespace }}"
-      chart:
-        spec:
-          chart: "{{ base .Chart.[[ helm.chartId ]].repository }}"
-          version: "{{ .Chart.[[ helm.chartId ]].version }}"
-          sourceRef:
-            kind: HelmRepository
-            name: "{{ .Metadata.Name }}-repo"
-            namespace: "{{ .Metadata.Namespace }}"
-      values:
+  releases:
+[% if helm.releases | default([]) %]
+[[ helm.releases | toyaml | indent(4, true) ]]
+[% else %]
+    - chartID: [[ helm.chartId ]]
+      values: |
 [% if helm.valuesTemplate %]
 [[ helm.valuesTemplate | indent(8, true) ]]
 [% else %]
@@ -170,7 +121,7 @@ spec:
 [% endif %]
 [% for role in (engine.roles if engine.configFromRoles else []) %]
         [[ role.name ]]:
-          replicas: "{{ .Config.[[ role.name ]]Replicas }}"
+          replicas: {{ .Config.[[ role.name ]]Replicas }}
 [% if role.resources | default(true) %]
           resources:
             requests:
@@ -190,6 +141,26 @@ spec:
 [% endif %]
 
 [% endif %]
+      install:
+        remediation:
+          retries: 3
+      upgrade:
+        remediation:
+          retries: 3
+[% endif %]
+
+  template: |
+[% if engine.templateYaml | default("") %]
+[[ engine.templateYaml | indent(4, true) ]]
+[% else %]
+    apiVersion: security.awc.cloudera.com/v1alpha1
+    kind: AuthConfig
+    metadata:
+      name: default
+      namespace: "{{ .Metadata.Namespace }}"
+    spec:
+      meshMode: Ambient
+      enableAWCAuth: false
 [% if service.hasLandingPage %]
     ---
     apiVersion: gateway.networking.k8s.io/v1
@@ -213,4 +184,5 @@ spec:
             - kind: Service
               name: "[[ service.landingBackend ]]"
               port: [[ service.landingPort ]]
+[% endif %]
 [% endif %]

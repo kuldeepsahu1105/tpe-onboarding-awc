@@ -49,7 +49,8 @@ before building. Source configuration is YAML, not `.env`; never edit generated 
    Values users may change at install time become the Engine's `configSchema`; chart/image coordinates
    come from the catalogs so nothing is hard-coded.
 4. **Validate** (`validator.py`) – checks YAML, required fields, apiVersions and kinds, `:latest` tags,
-   forbidden internal registries, node sizing for multi-role engines. Errors block; warnings advise.
+   forbidden internal registries, node sizing, and [RBAC](RBAC_VALIDATION.md).
+   Errors block; warnings advise.
 5. **Compose** (optional) – for multi-engine apps, `blueprint_composer.py` renders each engine, then writes
    ONE Blueprint listing all of them plus any `existing:` marketplace engines (CDE, CAI, CDF…), and one `publish.sh`.
 

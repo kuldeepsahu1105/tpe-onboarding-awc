@@ -128,7 +128,7 @@
     },
     "dependencies": {
       "type": "object",
-      "description": "Engine dependencies (Polaris/HMS/CDE pattern). auto = provisioned with instance; ref/optional require separate runtime instance bindings.\n",
+      "description": "Engine dependencies (Polaris/HMS/CDE pattern). auto = provisioned with instance; Console resolves ref/optional Blueprint instances by engine name; direct EngineInstance deployment requires runtime bindings.\n",
       "properties": {
         "entries": {
           "type": "array",
@@ -160,15 +160,19 @@
               },
               "minimumVersion": {
                 "type": "string",
-                "description": "Minimum version for type ref or optional."
+                "description": "Verified minimum engine version for ref or optional."
               },
               "includeInBlueprint": {
                 "type": "boolean",
-                "description": "Explicitly request a new Blueprint instance; does not bind a shared runtime instance."
+                "description": "Include an explicit ref/optional Blueprint instance."
               },
               "instance": {
                 "type": "string",
                 "description": "Blueprint instance name when includeInBlueprint is true."
+              },
+              "reuseOnly": {
+                "type": "boolean",
+                "description": "Reuse policy for an explicitly included ref/optional Blueprint instance."
               },
               "config": {
                 "type": "object",
@@ -319,6 +323,9 @@
         "minimumVersion": {
           "type": "string"
         },
+        "reuseOnly": {
+          "type": "boolean"
+        },
         "instanceName": {
           "type": "string"
         },
@@ -326,6 +333,15 @@
           "type": "string"
         },
         "hardwareTier": {
+          "type": "object"
+        },
+        "hardwareTiers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "ui": {
           "type": "object"
         },
         "additionalInstances": {
@@ -346,6 +362,9 @@
               },
               "minimumVersion": {
                 "type": "string"
+              },
+              "reuseOnly": {
+                "type": "boolean"
               },
               "version": {
                 "type": "string"
@@ -371,6 +390,9 @@
               },
               "minimumVersion": {
                 "type": "string"
+              },
+              "reuseOnly": {
+                "type": "boolean"
               },
               "version": {
                 "type": "string"

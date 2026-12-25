@@ -1,7 +1,7 @@
 """Blueprint composer: build ONE Blueprint for a data/big-data application.
 
 A Blueprint is the Marketplace-facing app (e.g. "DataSpark"). It lists the
-engine instances that make up the app and how they are wired together. Each
+engine instances that make up the app. Each
 engine is described with the same slim ``input.yaml`` used for a single
 engine; the composer generates every engine's bundle (without its own
 Blueprint) and then emits a single ``blueprint.yaml`` for the whole app.
@@ -23,8 +23,8 @@ Blueprint input file::
           instance: keycloak-prod
           minimumVersion: "24.0"
 
-Current Blueprints list instances but do not bind runtime dependencies.
-Bindings to shared EngineInstances must be configured separately.
+Console deployments resolve ref/optional dependencies by engine name among
+Blueprint instances. Direct EngineInstance deployments need explicit bindings.
 """
 
 from __future__ import annotations
@@ -81,6 +81,7 @@ def compose_blueprint(spec_path: Path, out_root: Path) -> dict[str, Any]:
                     "name": ex["instance"],
                     "engine": ex["engine"],
                     "version": str(ex.get("minimumVersion") or ex.get("version") or version),
+                    "_reuseOnly": ex.get("reuseOnly"),
                     "_deps": [],
                 }
             )
@@ -123,6 +124,7 @@ def compose_blueprint(spec_path: Path, out_root: Path) -> dict[str, Any]:
                 "name": manifest["blueprint"]["instanceName"],
                 "engine": manifest["engine"]["name"],
                 "version": str(manifest["blueprint"]["minimumVersion"]),
+                "_reuseOnly": manifest["blueprint"].get("reuseOnly"),
                 "_deps": [d for d in manifest["dependencies"]["entries"] if d["type"] != "auto"],
             }
         )
@@ -175,7 +177,7 @@ def compose_blueprint(spec_path: Path, out_root: Path) -> dict[str, Any]:
             if inst["name"] in seen_components:
                 raise ValueError(f"Duplicate Blueprint instance: {inst['name']}")
             seen_components.add(inst["name"])
-            add_instance(current_instances, inst["name"], inst["engine"], inst["version"])
+            add_instance(current_instances, inst["name"], inst["engine"], inst["version"], inst["_reuseOnly"])
         blueprint = current_blueprint(
             name=bp["name"], owner=bp["owner"], display_name=bp["displayName"],
             description=bp.get("description", f"{bp['displayName']} on Cloudera Anywhere Cloud."),
@@ -183,6 +185,8 @@ def compose_blueprint(spec_path: Path, out_root: Path) -> dict[str, Any]:
             instances=current_instances,
             groups=[node_group(m) for m in manifests] + list(bp.get("nodeGroups") or []),
             api_version=API_VERSION,
+            hardware_tiers=bp.get("hardwareTiers"),
+            ui=bp.get("ui"),
         )
         instances = [
             {"name": inst["name"], "engine": inst["engine"], "version": inst["minimumVersion"]}

@@ -53,7 +53,7 @@ rules:
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
 [% else %]
   - apiGroups: [""]
-    resources: ["services", "secrets", "configmaps"]
+    resources: ["services", "secrets", "configmaps", "persistentvolumeclaims"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets"]
@@ -79,15 +79,9 @@ rules:
       - "[[ operator.resource ]]"
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
 [% endif %]
-[% for dep in dependencies.entries %]
-[% if dep.type == "auto" %]
-  - apiGroups:
-      - ecosystem.awc.cloudera.com
-    resources:
-      - engineinstances
-    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+[% if rbac.namespacedRules %]
+[[ rbac.namespacedRules | toyaml | indent(2, true) ]]
 [% endif %]
-[% endfor %]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

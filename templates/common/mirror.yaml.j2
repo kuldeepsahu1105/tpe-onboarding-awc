@@ -10,6 +10,12 @@ charts:
     name: "[[ mirror.chart.name ]]"
     version: "[[ mirror.chart.version ]]"
     destination: "oci://[[ publish.destinationRegistry ]]/[[ publish.namespace ]]/charts"
+[% for additional in helm.additionalCharts %]
+  - repository: "[[ additional.repoUrl ]]"
+    name: "[[ additional.chart ]]"
+    version: "[[ additional.version ]]"
+    destination: "oci://[[ publish.destinationRegistry ]]/[[ publish.namespace ]]/charts"
+[% endfor %]
 [% if engine.template == "helm-operator" %]
   - repository: "[[ operator.chartRepoUrl ]]"
     name: "[[ operator.chartName ]]"
